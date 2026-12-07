@@ -1,35 +1,44 @@
-import { createServer } from 'node:http';
-import { readFileSync, statSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+// Emberwick Light — tiny static server for local play.
+// Usage: node serve.ts   (then open http://localhost:8080)
 
-const gameDir = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const port = Number(process.env.PORT) || 8080;
-const mime: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.svg': 'image/svg+xml',
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "game");
+const port = Number(process.env.PORT || 8080);
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".svg": "image/svg+xml",
 };
 
-createServer((req, res) => {
-  const urlPath = (req.url ?? '/').split('?')[0];
-  const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-  const filePath = resolve(join(gameDir, rel));
-
-  // Path traversal guard
-  if (!filePath.startsWith(gameDir + '/') && filePath !== gameDir) {
-    res.writeHead(403).end('Forbidden');
-    return;
-  }
+const server = createServer(async (req, res) => {
   try {
-    if (!statSync(filePath).isFile()) throw new Error('Not a file');
-    res.writeHead(200, { 'Content-Type': mime[extname(filePath)] ?? 'application/octet-stream' });
-    res.end(readFileSync(filePath));
+    const url = new URL(req.url || "/", "http://localhost");
+    let path = decodeURIComponent(url.pathname);
+    if (path === "/") path = "/index.html";
+    const file = normalize(join(root, path));
+    if (!file.startsWith(root)) {
+      res.writeHead(403).end("forbidden");
+      return;
+    }
+    const body = await readFile(file);
+    res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" });
+    res.end(body);
   } catch {
-    res.writeHead(404).end('Not Found');
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("not found");
   }
-}).listen(port, () => console.log(`Emberwick Light serving at http://localhost:${port}`));
+});
+
+server.listen(port, () => {
+  console.log("Emberwick Light serving at http://localhost:" + port);
+});
